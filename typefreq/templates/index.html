@@ -263,7 +263,8 @@
   <span id="status-badge" class="badge">…</span>
   <span class="spacer"></span>
   <span id="db-path"></span>
-  <span id="service-feedback" class="header-feedback"></span>
+  <span id="service-feedback" class="header-feedback" role="status"></span>
+  <button id="enable-cat-btn" type="button" title="Start the desktop cat now and at login">Enable desktop cat</button>
   <button id="service-restart-btn" type="button">Restart service</button>
   <button id="pause-btn" type="button">Pause</button>
 </header>
@@ -571,6 +572,24 @@ window.addEventListener('resize', () => {
 document.getElementById('pause-btn').addEventListener('click', async () => {
   await fetch('/api/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   refreshStatus();
+});
+
+document.getElementById('enable-cat-btn').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  setServiceFeedback('Starting the desktop cat…');
+  try {
+    const response = await fetch('/api/companion/enable', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || response.statusText);
+    setServiceFeedback('Desktop cat started and enabled at login.', 'ok');
+  } catch (error) {
+    setServiceFeedback('Could not enable the desktop cat. ' + error.message, 'err');
+  } finally {
+    button.disabled = false;
+  }
 });
 
 document.getElementById('service-restart-btn').addEventListener('click', async (event) => {

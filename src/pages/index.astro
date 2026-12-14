@@ -119,15 +119,16 @@ const defaultDescription = 'A typing cat for your Linux desktop. Watch it type a
               <div class="panel-head">
                 <div>
                   <h2 data-i18n="serviceActions">Service actions</h2>
-                  <span class="panel-caption" data-i18n="serviceActionsCaption">Restart the local service, or reinstall the current release on this port.</span>
+                  <span class="panel-caption" data-i18n="serviceActionsCaption">Enable the desktop cat to start it now and at login.</span>
                 </div>
               </div>
               <div class="service-actions">
+                <button id="enable-cat-btn" class="btn" type="button" data-i18n="enableCat">Enable desktop cat</button>
                 <button id="service-restart-btn" class="btn" type="button" data-i18n="restartService">Restart service</button>
                 <button id="service-reinstall-btn" class="btn primary" type="button" data-i18n="reinstallService">Reinstall service</button>
               </div>
               <p class="small-note" data-i18n="serviceActionsNote">Reinstall uses web2local when it is running; otherwise this page downloads a configured installer.</p>
-              <p id="service-action-feedback" class="feedback"></p>
+              <p id="service-action-feedback" class="feedback" role="status"></p>
             </section>
 
             <section class="panel wide">
@@ -273,7 +274,12 @@ journalctl --user -u typefreq -n 40 --no-pager</code></pre>
           customWords: 'Personal dictionary',
           customWordsCaption: 'Words that should not be flagged as typos.',
           serviceActions: 'Service actions',
-          serviceActionsCaption: 'Restart the local service, or reinstall the current release on this port.',
+          serviceActionsCaption: 'Enable the desktop cat to start it now and at login.',
+          enableCat: 'Enable desktop cat',
+          catStarting: 'Starting the desktop cat…',
+          catEnabled: 'Desktop cat started and enabled at login.',
+          catEnableFailed: 'Could not enable the desktop cat. {msg}',
+          catUpdateRequired: 'Update the local Typefreq service to use this button.',
           restartService: 'Restart service',
           reinstallService: 'Reinstall service',
           serviceActionsNote: 'Reinstall uses web2local when it is running; otherwise this page downloads a configured installer.',
@@ -415,7 +421,12 @@ journalctl --user -u typefreq -n 40 --no-pager</code></pre>
           customWords: '个人词典',
           customWordsCaption: '这些词不会被标记为错词。',
           serviceActions: '服务操作',
-          serviceActionsCaption: '重启本地服务，或在当前端口重新安装当前版本。',
+          serviceActionsCaption: '启用桌面猫后，它会立即启动，并在登录时自动启动。',
+          enableCat: '启用桌面猫',
+          catStarting: '正在启动桌面猫…',
+          catEnabled: '桌面猫已启动，并已设为登录时自动启动。',
+          catEnableFailed: '无法启用桌面猫。{msg}',
+          catUpdateRequired: '请更新本地 Typefreq 服务以使用此按钮。',
           restartService: '重启服务',
           reinstallService: '重新安装服务',
           serviceActionsNote: '重新安装会优先使用正在运行的 web2local；否则此页面会下载已配置安装器。',
@@ -562,6 +573,7 @@ journalctl --user -u typefreq -n 40 --no-pager</code></pre>
         customForm: document.getElementById('custom-form'),
         customInput: document.getElementById('custom-input'),
         customFeedback: document.getElementById('custom-feedback'),
+        enableCat: document.getElementById('enable-cat-btn'),
         serviceRestart: document.getElementById('service-restart-btn'),
         serviceReinstall: document.getElementById('service-reinstall-btn'),
         serviceActionFeedback: document.getElementById('service-action-feedback'),
@@ -690,9 +702,9 @@ journalctl --user -u typefreq -n 40 --no-pager</code></pre>
         return true;
       }
 
-      async function api(path, options = {}) {
+      async function api(path, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const response = await fetch(`${localApi()}${path}`, {
             mode: 'cors',
@@ -700,7 +712,10 @@ journalctl --user -u typefreq -n 40 --no-pager</code></pre>
             ...options,
           });
           if (!response.ok) {
-            throw new Error(`${response.status} ${response.statusText}`);
+            const body = await response.json().catch(() => null);
+            const error = new Error(body?.error || `${response.status} ${response.statusText}`);
+            error.status = response.status;
+            throw error;
           }
           return await response.json();
         } finally {
@@ -874,6 +889,7 @@ journalctl --user -u typefreq -n 40 --no-pager</code></pre>
       }
 
       function syncServiceActionButtons() {
+        els.enableCat.disabled = serviceActionBusy;
         els.serviceRestart.disabled = serviceActionBusy;
         els.serviceReinstall.disabled = serviceActionBusy || w2lBusy;
       }
@@ -1304,6 +1320,23 @@ TYPEFREQ_PORT="$TYPEFREQ_PORT" TYPEFREQ_PUBLIC_SITE="$TYPEFREQ_PUBLIC_SITE" ./in
         }
       }
 
+      async function enableCat() {
+        if (serviceActionBusy) return;
+        setServiceActionBusy(true);
+        setServiceFeedback(t('catStarting'));
+        try {
+          await api('/api/companion/enable', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+          }, 25000);
+          setServiceFeedback(t('catEnabled'), 'ok');
+        } catch (error) {
+          setServiceFeedback(error.status === 404 ? t('catUpdateRequired')
+            : phrase('catEnableFailed', { msg: error.message }), 'err');
+        } finally {
+          setServiceActionBusy(false);
+        }
+      }
+
       async function restartService() {
         if (serviceActionBusy) return;
         setServiceActionBusy(true);
@@ -1360,6 +1393,7 @@ TYPEFREQ_PORT="$TYPEFREQ_PORT" TYPEFREQ_PUBLIC_SITE="$TYPEFREQ_PUBLIC_SITE" ./in
       els.setupRetry.addEventListener('click', connect);
       els.downloadInstaller.addEventListener('click', downloadConfiguredInstaller);
       els.setupDownloadInstaller.addEventListener('click', downloadConfiguredInstaller);
+      els.enableCat.addEventListener('click', enableCat);
       els.serviceRestart.addEventListener('click', restartService);
       els.serviceReinstall.addEventListener('click', reinstallService);
       els.w2lCheck.addEventListener('click', () => {

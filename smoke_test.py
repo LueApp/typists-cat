@@ -873,6 +873,24 @@ try:
           and fake_service.calls == 1,
           f"status={r.status_code} body={service_restart!r} calls={fake_service.calls}")
 
+    import subprocess
+    from unittest.mock import Mock
+    from typefreq.service_control import ServiceController
+
+    runner = Mock()
+    engine.service_controller = ServiceController(runner=runner)
+    r = client.post("/api/companion/enable")
+    check("enable cat requires a JSON request", r.status_code == 415 and not runner.called)
+    r = client.post("/api/companion/enable", json={})
+    check("enable cat starts the companion and enables login startup",
+          r.status_code == 200 and r.get_json() == {"ok": True}
+          and runner.call_args.args == (["systemctl", "--user", "enable", "--now", "typefreq-cat-live.service"],)
+          and runner.call_args.kwargs["check"] is True)
+    runner.side_effect = subprocess.CalledProcessError(1, "systemctl", stderr="Unit is masked.")
+    r = client.post("/api/companion/enable", json={})
+    check("enable cat reports systemd errors",
+          r.status_code == 500 and r.get_json()["error"] == "Unit is masked.")
+
     r = client.get("/api/stats/today")
     check("GET /api/stats/today -> 200", r.status_code == 200)
     data = r.get_json()
@@ -899,11 +917,13 @@ try:
     check("local dashboard exposes restart service control",
           local_restart_visible,
           "" if local_restart_visible else r.data[:200].decode("utf-8", "replace"))
+    check("local dashboard exposes enable cat control", b'id="enable-cat-btn"' in r.data)
 
     site_source = (Path(__file__).resolve().parent / "src/pages/index.astro").read_text()
     check("public dashboard exposes service action controls",
           'id="service-restart-btn"' in site_source
-          and 'id="service-reinstall-btn"' in site_source)
+          and 'id="service-reinstall-btn"' in site_source
+          and 'id="enable-cat-btn"' in site_source)
 
     # 5b. Cross-thread DB access (Flask handlers run in worker threads with
     # threaded=True). Regression test for a SQLite check_same_thread crash we

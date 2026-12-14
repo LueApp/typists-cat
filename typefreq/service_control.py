@@ -10,7 +10,7 @@ log = logging.getLogger("typefreq.service")
 
 
 class ServiceController:
-    """Schedules service commands outside the request thread."""
+    """Manage Typefreq's systemd user services."""
 
     def __init__(
         self,
@@ -19,6 +19,12 @@ class ServiceController:
     ) -> None:
         self._runner = runner
         self._delay_s = delay_s
+
+    def enable_cat(self) -> None:
+        self._runner(
+            ["systemctl", "--user", "enable", "--now", "typefreq-cat-live.service"],
+            check=True, capture_output=True, text=True, timeout=20,
+        )
 
     def restart(self) -> dict:
         command = ["systemctl", "--user", "restart", "typefreq.service"]

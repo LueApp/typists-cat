@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import signal
+import subprocess
 import sys
 import threading
 from threading import Lock
@@ -355,6 +356,20 @@ def make_app(engine: Engine) -> Flask:
             log.exception("service restart scheduling failed")
             return jsonify(ok=False, error=str(e)), 500
         return jsonify(ok=True, **result), 202
+
+    @app.post("/api/companion/enable")
+    def api_enable_companion():
+        if not request.is_json:
+            return jsonify(error="Expected an application/json request."), 415
+        try:
+            engine.service_controller.enable_cat()
+        except subprocess.CalledProcessError as exc:
+            return jsonify(error=(exc.stderr or "").strip() or "systemctl could not enable the cat."), 500
+        except subprocess.TimeoutExpired:
+            return jsonify(error="Timed out waiting for the desktop cat service."), 504
+        except OSError as exc:
+            return jsonify(error=str(exc)), 500
+        return jsonify(ok=True)
 
     @app.get("/api/debug/input-recorder/export")
     def api_export_input_recorder():
